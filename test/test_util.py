@@ -1,10 +1,12 @@
 """get_available_memory(): the free memory, limited by the (Slurm job) cgroup or Slurm memory limit."""
 from types import SimpleNamespace
 
+import numpy as np
 import psutil
 import pytest
+from skimage.transform import resize
 
-from biomero_converter.util import convert_to_um, get_available_memory
+from biomero_converter.util import convert_to_um, get_available_memory, resize_planes
 
 
 def test_convert_to_um():
@@ -21,6 +23,24 @@ def test_convert_to_um_without_unit():
 
 def test_convert_to_um_unknown_unit():
     assert convert_to_um(3, 'reference frame') == 3
+
+
+@pytest.mark.parametrize('dim_order, shape, new_shape', [
+    ('yx', (65, 48), (32, 24)),
+    ('tczyx', (3, 2, 2, 65, 48), (3, 2, 2, 32, 24)),
+    ('yxc', (65, 48, 3), (32, 24, 3)),
+    ('tyxc', (2, 65, 48, 3), (2, 32, 24, 3)),
+])
+@pytest.mark.parametrize('dtype', ['uint8', 'uint16', 'float32'])
+def test_resize_planes_equals_resizing_all_dimensions(dim_order, shape, new_shape, dtype):
+    data = (np.random.default_rng(0).random(shape) * 250).astype(dtype)
+    resized = resize_planes(data, new_shape, dim_order)
+    assert resized.dtype == data.dtype
+    expected = resize(data, new_shape, preserve_range=True).astype(dtype)
+    # integers: rounding can differ by 1
+    np.testing.assert_allclose(resized.astype(float), expected.astype(float), rtol=0,
+                               atol=1e-3 if dtype == 'float32' else 1)
+
 
 GB = 1024 ** 3
 FREE = 64 * GB

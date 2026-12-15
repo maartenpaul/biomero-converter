@@ -3,11 +3,14 @@ import dateutil.parser
 import numpy as np
 import os.path
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from enum import Enum
 from imaging_metadata_converter.units import normalise
 import numbers
+import os
 import re
+from skimage.transform import resize
 
 
 def ensure_list(item):
@@ -64,6 +67,35 @@ def get_pyramid_levels(shape, dim_order, max_levels, downscale, min_level_size=1
     while levels < max_levels and min_size / downscale ** (levels + 1) >= min_level_size:
         levels += 1
     return levels
+
+
+def resize_planes(data, shape, dim_order):
+    """
+    Downscale image data in y and x, e.g. for a pyramid level: each plane (of a time point, channel and z) by
+    itself, multi-threaded. Resizing all dimensions at once gives the same pixels (up to rounding: rarely a
+    difference of 1), but interpolates over every dimension and so is much slower (about 6x for a time series,
+    before threading).
+
+    Args:
+        data (ndarray): Image data.
+        shape (sequence): New shape; only y and x can differ from the shape of data.
+        dim_order (str): Dimension order of data; dimensions after y and x (RGB channels) are part of the plane.
+
+    Returns:
+        ndarray: Resized data, of the same dtype.
+    """
+    nplane_dims = len(dim_order) - dim_order.index('y')
+    shape = tuple(shape)
+    plane_shape = shape[-nplane_dims:]
+    resized = np.empty(shape, dtype=data.dtype)
+
+    def resize_plane(index):
+        resized[index] = resize(data[index], plane_shape, preserve_range=True).astype(data.dtype)
+
+    indices = list(np.ndindex(shape[:-nplane_dims]))
+    with ThreadPoolExecutor(max_workers=max(min(len(indices), os.cpu_count() or 1), 1)) as executor:
+        list(executor.map(resize_plane, indices))    # list: raises the exceptions of the threads
+    return resized
 
 
 def get_level_from_scale(source_scales, target_scale=1):

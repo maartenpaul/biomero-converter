@@ -1,7 +1,6 @@
 import inspect
 import numpy as np
 import os.path
-from skimage.transform import resize
 from tifffile import TiffWriter, FILETYPE
 
 from biomero_converter.ome_tiff_util import create_metadata, create_binaryonly_metadata, create_resolution_metadata, create_uuid, \
@@ -245,7 +244,7 @@ class OmeTiffWriter(OmeWriter):
                     new_shape[x_index] = int(shape[x_index] * scale)
                     new_shape[y_index] = int(shape[y_index] * scale)
                     if not is_generator:
-                        data = resize(data, new_shape, preserve_range=True).astype(dtype)
+                        data = resize_planes(data, new_shape, self.dim_order)
                     subifds = None
                     subfiletype = FILETYPE.REDUCEDIMAGE
                     xml_metadata_bytes = None
